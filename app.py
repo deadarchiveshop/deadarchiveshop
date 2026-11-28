@@ -81,17 +81,13 @@ def save_uploaded_images(file_list):
                 f,
                 folder="dead_archive",
                 resource_type="image",
-                quality=100,           # без сжатия
+                quality=100,
                 overwrite=False,
                 unique_filename=True,
             )
-            # Берём оригинал максимального размера
             url = result.get("secure_url") or result.get("url")
             if url:
-                # форсируем q_100 в URL доставки
-                if "/upload/" in url and "/upload/q_100" not in url:
-                    url = url.replace("/upload/", "/upload/q_100,f_auto/", 1)
-                urls.append(url)
+                urls.append(url)  # чистый URL без ломающих трансформаций
             else:
                 errors.append("Cloudinary не вернул URL")
         except Exception as e:
@@ -108,24 +104,22 @@ save_uploaded_images.last_error = ""
 
 
 def image_display_url(url, width=None):
-    """Чёткий URL для Cloudinary: без мыла, без лишней обрезки."""
+    """Возвращает рабочий URL картинки. Не ломает путь Cloudinary."""
     if not url:
         return ""
-    u = url.strip()
-    if "res.cloudinary.com" in u and "/upload/" in u:
-        # убираем старые слабые трансформации
-        parts = u.split("/upload/", 1)
-        rest = parts[1]
-        # если уже есть трансформации до версии v123...
-        segs = rest.split("/")
-        # rest like: q_auto,f_auto/v123/folder/file.jpg  OR v123/folder/file.jpg
-        if segs and not segs[0].startswith("v") and "," in segs[0] or (segs and segs[0].startswith("q_") or segs[0].startswith("f_")):
-            segs = segs[1:]
-            rest = "/".join(segs)
-        transform = "q_100,f_auto,c_limit"
-        if width:
-            transform += f",w_{int(width)}"
-        u = parts[0] + "/upload/" + transform + "/" + rest
+    u = str(url).strip()
+    if not u.startswith("http"):
+        return u
+    # Для Cloudinary можно попросить ширину, но только если URL стандартный
+    if width and "res.cloudinary.com" in u and "/image/upload/" in u:
+        marker = "/image/upload/"
+        left, right = u.split(marker, 1)
+        # right: optional transforms + v12345/folder/file
+        # если transforms уже есть (не начинается с v) — не трогаем
+        first = right.split("/", 1)[0]
+        if first.startswith("v") or first.isdigit():
+            u = f"{left}{marker}q_auto:best,f_auto,c_limit,w_{int(width)}/{right}"
+        # иначе URL уже с трансформациями — оставляем как есть
     return u
 
 
@@ -224,7 +218,7 @@ class Product(db.Model):
             "category": self.category,
             "price_eur": self.price_eur,
             "price_uah": self.price_uah,
-            "images": [image_display_url(i.strip(), width=1200) for i in self.images_str.split(',') if i.strip()],
+            "images": [i.strip() for i in self.images_str.split(',') if i.strip() and i.strip().startswith("http")],
             "colors": [c.strip() for c in self.colors_str.split(',') if c.strip()],
             "description": self.description or "",
             "description_en": self.description_en or self.description or "",
