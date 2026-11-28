@@ -420,6 +420,16 @@ with app.app_context():
     except Exception as e:
         print("seed:", e)
     try:
+        file_items = load_products_from_file(basedir) or []
+        if isinstance(file_items, list) and len(file_items) == 0:
+            n = Product.query.count()
+            if n > 0:
+                Product.query.delete()
+                db.session.commit()
+                print(f"products.json empty → cleared {n} products from DB")
+    except Exception as e:
+        print("empty catalog sync:", e)
+    try:
         purge_dead_product_images()
     except Exception as e:
         print("purge images:", e)
@@ -4498,6 +4508,13 @@ def admin_products():
                 sync_products_catalog()
                 admin_log("product_delete", f"#{pid} {name}")
                 flash = f"Товар «{name}» удалён"
+        elif action == "clear_all":
+            n = Product.query.count()
+            Product.query.delete()
+            db.session.commit()
+            sync_products_catalog()
+            admin_log("product_clear_all", f"deleted {n}")
+            flash = f"Удалено товаров: {n}"
         elif action == "shuffle_now":
             cnt = shuffle_products_now()
             admin_log("manual_shuffle", f"перемешано {cnt} товаров")
@@ -4548,19 +4565,24 @@ def admin_products():
             f'<option value="{k}" {"selected" if p.category==k else ""}>{v}</option>'
             for k, v in cats[1:]
         ])
+        stock_badge = "" if getattr(p, "in_stock", True) else '<span class="text-[9px] px-1.5 py-0.5 bg-red-950/60 border border-red-800 text-red-400">SOLD</span>'
+        img_tag = f'<img src="{first_img}" class="w-11 h-13 object-cover object-top border border-zinc-800 shrink-0 bg-zinc-950">' if first_img else '<div class="w-11 h-13 border border-zinc-800 bg-zinc-950 shrink-0 flex items-center justify-center text-[9px] text-zinc-600">нет</div>'
         rows_html += f"""
-        <details class="card group" data-prod-id="{p.id}">
-          <summary class="p-3 sm:p-4 flex items-center justify-between gap-3 cursor-pointer list-none">
-            <div class="flex items-center gap-3 min-w-0">
-              <span class="drag-handle cursor-grab active:cursor-grabbing text-zinc-500 hover:text-zinc-200 px-1.5 py-2 select-none text-base" title="Перетащи чтобы поменять место" onclick="event.preventDefault(); event.stopPropagation();">⋮⋮</span>
-              <img src="{first_img}" class="w-12 h-14 object-cover object-top border border-zinc-800 shrink-0">
-              <div class="min-w-0">
-                <p class="text-xs sm:text-sm font-black text-zinc-100 truncate">#{p.id} · {p.name} {'' if getattr(p,'in_stock',True) else '<span class="ml-1 text-[9px] px-1.5 py-0.5 bg-red-950/60 border border-red-800 text-red-400">SOLD OUT</span>'}</p>
-                <p class="text-[11px] text-zinc-500">{p.category} · <b>{p.price_eur} EUR</b> / {p.price_uah} UAH</p>
-              </div>
+        <details class="card group border border-zinc-800/80 hover:border-zinc-600 transition-colors" data-prod-id="{p.id}">
+          <summary class="p-2.5 sm:p-3 flex items-center gap-2 sm:gap-3 cursor-pointer list-none">
+            <span class="drag-handle cursor-grab active:cursor-grabbing text-zinc-600 hover:text-zinc-300 px-1 select-none" title="Перетащить" onclick="event.preventDefault(); event.stopPropagation();">⋮⋮</span>
+            {img_tag}
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-black text-zinc-100 truncate flex items-center gap-2">{p.name} {stock_badge}</p>
+              <p class="text-[10px] text-zinc-500 mt-0.5">#{p.id} · {p.category} · <b class="text-zinc-300">{p.price_eur}€</b> / {p.price_uah}₴ · фото: {len(img_list)}</p>
             </div>
-            <span class="text-[11px] font-bold text-zinc-400 group-open:hidden shrink-0">редактировать ↓</span>
-            <span class="text-[11px] font-bold text-zinc-400 hidden group-open:inline shrink-0">свернуть ↑</span>
+            <div class="flex items-center gap-1.5 shrink-0" onclick="event.stopPropagation();">
+              <form method="POST"><input type="hidden" name="action" value="toggle_stock"><input type="hidden" name="product_id" value="{p.id}">
+                <button class="text-[9px] font-bold uppercase px-2 py-1 border border-zinc-700 text-zinc-400 hover:text-zinc-100" title="наличие">stock</button></form>
+              <form method="POST" onsubmit="return confirm('Удалить товар?');"><input type="hidden" name="action" value="delete"><input type="hidden" name="product_id" value="{p.id}">
+                <button class="text-[9px] font-bold uppercase px-2 py-1 border border-red-900/40 text-red-400/80 hover:bg-red-950/30">del</button></form>
+              <span class="text-[10px] text-zinc-500 group-open:hidden pl-1">edit</span>
+            </div>
           </summary>
           <div class="p-4 sm:p-5 border-t border-zinc-900 bg-black/40">
             <form method="POST" enctype="multipart/form-data" class="space-y-3">
@@ -4668,34 +4690,54 @@ def admin_products():
     else:
         sh_next = "—"
 
+    prod_count = len(products)
+    empty_list = "" if products else """
+    <div class=\"card p-8 text-center mb-6\">
+      <p class=\"text-sm font-black text-zinc-200 uppercase tracking-wider\">каталог пуст</p>
+      <p class=\"text-xs text-zinc-500 mt-2\">добавь первый товар формой выше</p>
+    </div>
+    """
+
     content = f"""
-    <div class="card p-4 mb-5 flex flex-wrap items-center justify-between gap-3">
-      <div>
-        <p class="text-xs font-black uppercase tracking-wider text-zinc-200">авто-перемешивание каталога</p>
-        <p class="text-[11px] text-zinc-500 mt-0.5">последнее: <span class="text-zinc-300">{sh_last}</span> · следующее: <span class="text-zinc-300">{sh_next}</span></p>
+    <div class="card p-4 mb-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p class="text-sm font-black uppercase tracking-wider text-zinc-100">товары · {prod_count}</p>
+          <p class="text-[11px] text-zinc-500 mt-0.5">управление каталогом</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <input type="search" id="admin-prod-search" placeholder="поиск по названию..." class="input !w-44 text-xs" oninput="filterAdminProducts(this.value)">
+          <form method="POST" onsubmit="return confirm('Удалить ВСЕ товары без возможности отменить?');">
+            <input type="hidden" name="action" value="clear_all">
+            <button class="btn btn-ghost text-red-400 border-red-900/50 hover:bg-red-950/40">удалить все</button>
+          </form>
+        </div>
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <form method="POST" class="flex flex-wrap items-center gap-2">
-          <input type="hidden" name="action" value="shuffle_settings">
-          <label class="inline-flex items-center gap-1.5 text-xs text-zinc-300 font-bold cursor-pointer">
-            <input type="checkbox" name="shuffle_enabled" value="1" {"checked" if sh_cfg.get("enabled") else ""} class="accent-zinc-100">
-            авто
-          </label>
-          <input type="number" name="shuffle_hours" value="{sh_cfg.get('interval_hours', DEFAULT_SHUFFLE_INTERVAL_HOURS)}" min="1" max="168" class="input !w-20 text-xs text-center">
-          <span class="text-[11px] text-zinc-500">ч</span>
-          <button class="btn btn-ghost">сохранить</button>
-        </form>
-        <form method="POST">
-          <input type="hidden" name="action" value="shuffle_now">
-          <button class="btn btn-primary">перемешать сейчас</button>
-        </form>
+      <div class="mt-3 pt-3 border-t border-zinc-900 flex flex-wrap items-center justify-between gap-2">
+        <p class="text-[10px] text-zinc-500">перемешивание: <span class="text-zinc-400">{sh_last}</span> → <span class="text-zinc-400">{sh_next}</span></p>
+        <div class="flex flex-wrap items-center gap-2">
+          <form method="POST" class="flex flex-wrap items-center gap-2">
+            <input type="hidden" name="action" value="shuffle_settings">
+            <label class="inline-flex items-center gap-1 text-[10px] text-zinc-400 font-bold cursor-pointer">
+              <input type="checkbox" name="shuffle_enabled" value="1" {"checked" if sh_cfg.get("enabled") else ""} class="accent-zinc-100">
+              авто
+            </label>
+            <input type="number" name="shuffle_hours" value="{sh_cfg.get('interval_hours', DEFAULT_SHUFFLE_INTERVAL_HOURS)}" min="1" max="168" class="input !w-16 text-xs text-center">
+            <span class="text-[10px] text-zinc-600">ч</span>
+            <button class="btn btn-ghost text-[10px]">ok</button>
+          </form>
+          <form method="POST">
+            <input type="hidden" name="action" value="shuffle_now">
+            <button class="btn btn-ghost text-[10px]">перемешать</button>
+          </form>
+        </div>
       </div>
     </div>
 
     <div class="card mb-6 p-4 sm:p-6 border-zinc-700/80">
       <div class="flex flex-wrap items-center justify-between gap-2 mb-4 pb-3 border-b border-zinc-900">
         <div>
-          <h2 class="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-zinc-100">+ добавить новый товар</h2>
+          <h2 class="text-xs sm:text-sm font-black uppercase tracking-[0.2em] text-zinc-100">+ новый товар</h2>
           <p class="text-[11px] text-zinc-500 mt-0.5">Заполни основные поля — карточка сразу появится в каталоге и сохранится в базе.</p>
         </div>
         <span class="text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 border border-zinc-800 text-zinc-400">быстрое добавление</span>
@@ -4796,7 +4838,8 @@ def admin_products():
         <button class="btn btn-ghost">найти</button>
       </form>
     </div>
-    <div id="products-list" class="space-y-2">{rows_html}</div>
+    <div id="products-list" class="space-y-2">{empty_list}
+    <div id="admin-prod-list" class="space-y-2">{rows_html}</div></div>
     <script>
       function previewNewProductImages() {{
         const input = document.getElementById('new-product-images');
@@ -4813,6 +4856,14 @@ def admin_products():
           '<span class="absolute bottom-0 right-0 bg-black/80 text-[9px] text-zinc-300 px-1">' + (idx + 1) + '</span>' +
           '</div>'
         ).join('');
+      }}
+
+      function filterAdminProducts(q) {{
+        q = (q || '').toLowerCase().trim();
+        document.querySelectorAll('#admin-prod-list details[data-prod-id]').forEach(el => {{
+          const name = (el.textContent || '').toLowerCase();
+          el.style.display = !q || name.includes(q) ? '' : 'none';
+        }});
       }}
 
       function previewSlot(input, boxId) {{
