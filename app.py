@@ -81,10 +81,16 @@ def save_uploaded_images(file_list):
                 f,
                 folder="dead_archive",
                 resource_type="image",
-                quality="auto:best",
+                quality=100,           # без сжатия
+                overwrite=False,
+                unique_filename=True,
             )
+            # Берём оригинал максимального размера
             url = result.get("secure_url") or result.get("url")
             if url:
+                # форсируем q_100 в URL доставки
+                if "/upload/" in url and "/upload/q_100" not in url:
+                    url = url.replace("/upload/", "/upload/q_100,f_auto/", 1)
                 urls.append(url)
             else:
                 errors.append("Cloudinary не вернул URL")
@@ -101,7 +107,30 @@ def save_uploaded_images(file_list):
 save_uploaded_images.last_error = ""
 
 
+def image_display_url(url, width=None):
+    """Чёткий URL для Cloudinary: без мыла, без лишней обрезки."""
+    if not url:
+        return ""
+    u = url.strip()
+    if "res.cloudinary.com" in u and "/upload/" in u:
+        # убираем старые слабые трансформации
+        parts = u.split("/upload/", 1)
+        rest = parts[1]
+        # если уже есть трансформации до версии v123...
+        segs = rest.split("/")
+        # rest like: q_auto,f_auto/v123/folder/file.jpg  OR v123/folder/file.jpg
+        if segs and not segs[0].startswith("v") and "," in segs[0] or (segs and segs[0].startswith("q_") or segs[0].startswith("f_")):
+            segs = segs[1:]
+            rest = "/".join(segs)
+        transform = "q_100,f_auto,c_limit"
+        if width:
+            transform += f",w_{int(width)}"
+        u = parts[0] + "/upload/" + transform + "/" + rest
+    return u
+
+
 def strip_dead_image_urls(images_str):
+
     """Убирает мёртвые хостинги (kappa.lol и т.п.) из строки картинок."""
     if not images_str:
         return ""
@@ -195,7 +224,7 @@ class Product(db.Model):
             "category": self.category,
             "price_eur": self.price_eur,
             "price_uah": self.price_uah,
-            "images": [i.strip() for i in self.images_str.split(',') if i.strip()],
+            "images": [image_display_url(i.strip(), width=1200) for i in self.images_str.split(',') if i.strip()],
             "colors": [c.strip() for c in self.colors_str.split(',') if c.strip()],
             "description": self.description or "",
             "description_en": self.description_en or self.description or "",
@@ -677,7 +706,7 @@ HTML_HEADER = """
       .product-card { padding: 0 !important; min-width: 0; border-radius: 8px !important; box-shadow: 0 8px 24px rgba(0,0,0,.24), inset 0 0 0 1px rgba(255,0,168,.035); }
       .product-card .card-img-wrap { aspect-ratio: 3 / 4 !important; }
       .product-card .card-img-wrap img,
-      .product-card img { height: auto !important; min-height: 0 !important; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; }
+      .product-card img { height: auto !important; min-height: 0 !important; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; object-position: center center; background: #0a0a0a; }
       .product-card > div:last-child { padding: 9px !important; gap: 7px !important; }
       .product-card h3 { font-size: 10px !important; line-height: 1.35 !important; letter-spacing: .025em !important; min-height: 2.7em !important; }
       .product-card p { font-size: 13px !important; }
@@ -781,7 +810,7 @@ HTML_HEADER = """
       #grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
       .product-card { min-width: 0 !important; border-radius: 8px !important; }
       .product-card .card-img-wrap { aspect-ratio: 3 / 4 !important; overflow: hidden; }
-      .product-card .card-img-wrap img, .product-card img { display: block; width: 100% !important; height: 100% !important; min-height: 0 !important; aspect-ratio: 3 / 4; object-fit: cover; }
+      .product-card .card-img-wrap img, .product-card img { display: block; width: 100% !important; height: 100% !important; min-height: 0 !important; aspect-ratio: 3 / 4; object-fit: contain; object-position: center center; background: #0a0a0a; }
       .product-card > div:last-child { padding: 10px !important; gap: 8px !important; }
       .product-card h3 { font-size: clamp(11px, 3.1vw, 13px) !important; line-height: 1.35 !important; letter-spacing: 0 !important; min-height: 2.7em !important; overflow-wrap: anywhere; }
       .product-card p { font-size: 13px !important; line-height: 1.35 !important; }
@@ -2495,7 +2524,7 @@ def shop():
         <div class="bg-[#070708] border-b md:border-b-0 md:border-r border-zinc-800 p-3 sm:p-5 md:p-6 flex flex-col">
           <div class="relative overflow-hidden bg-black border border-zinc-800">
             <img id="modal-main-img-${p.id}" src="${p.images && p.images[0] ? p.images[0] : ''}" onclick="openImageZoom(this.src)"
-              class="w-full h-[320px] sm:h-[420px] md:h-[520px] object-cover object-top cursor-zoom-in">
+              class="w-full h-[320px] sm:h-[420px] md:h-[520px] object-contain object-center bg-black cursor-zoom-in">
           </div>
           ${thumbsHtml}
           <div class="mt-4 sm:mt-5">
@@ -2624,7 +2653,7 @@ def shop():
         const img = (p.images && p.images[0]) ? p.images[0] : '';
         return '<button type="button" onclick="openProductModal(' + p.id + ')" class="shrink-0 w-20 sm:w-24 text-left group">'
           + '<div class="aspect-[3/4] bg-zinc-900 border border-white/10 overflow-hidden mb-1">'
-          + '<img src="' + img + '" alt="" class="w-full h-full object-cover object-top group-hover:opacity-90" loading="lazy">'
+          + '<img src="' + img + '" alt="" class="w-full h-full object-contain object-center bg-black group-hover:opacity-90" loading="lazy">'
           + '</div>'
           + '<p class="text-[9px] font-bold text-zinc-400 uppercase truncate leading-tight">' + productName(p) + '</p>'
           + '<p class="text-[9px] text-zinc-600 font-bold">' + p.price_eur + '€</p>'
@@ -2673,7 +2702,7 @@ def shop():
 
         div.innerHTML = `
           <div class="card-img-wrap relative aspect-[3/4] overflow-hidden cursor-pointer bg-zinc-900" onclick="openProductModal(${p.id})">
-            <img src="${imgSrc}" loading="lazy" decoding="async" width="400" height="500" class="w-full h-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.03]">
+            <img src="${imgSrc}" loading="lazy" decoding="async" width="400" height="500" class="w-full h-full object-contain object-center bg-black transition-transform duration-500 group-hover:scale-[1.02]">
             ${p.in_stock===false?'<span class="absolute bottom-2 left-2 text-[9px] font-black bg-black/80 text-red-400 border border-red-900/50 px-2 py-0.5 tracking-wider">SOLD OUT</span>':''}
             ${isNewDrop(p)?'<span class="absolute top-2 left-2 text-[9px] font-black bg-black/70 text-red-300 border border-red-950/40 px-2 py-0.5 tracking-wider">NEW</span>':''}
             ${(!isNewDrop(p) && (p.views||0)>=15)?'<span class="absolute top-2 left-2 text-[9px] font-black bg-black/70 text-zinc-200 border border-zinc-700 px-2 py-0.5 tracking-wider">HOT</span>':''}
