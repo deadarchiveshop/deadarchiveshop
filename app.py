@@ -700,7 +700,7 @@ HTML_HEADER = """
       .product-card { padding: 0 !important; min-width: 0; border-radius: 8px !important; box-shadow: 0 8px 24px rgba(0,0,0,.24), inset 0 0 0 1px rgba(255,0,168,.035); }
       .product-card .card-img-wrap { aspect-ratio: 3 / 4 !important; }
       .product-card .card-img-wrap img,
-      .product-card img { height: auto !important; min-height: 0 !important; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; object-position: center center; background: #0a0a0a; }
+      .product-card img { height: auto !important; min-height: 0 !important; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: center center; background: #0a0a0a; }
       .product-card > div:last-child { padding: 9px !important; gap: 7px !important; }
       .product-card h3 { font-size: 10px !important; line-height: 1.35 !important; letter-spacing: .025em !important; min-height: 2.7em !important; }
       .product-card p { font-size: 13px !important; }
@@ -804,7 +804,7 @@ HTML_HEADER = """
       #grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
       .product-card { min-width: 0 !important; border-radius: 8px !important; }
       .product-card .card-img-wrap { aspect-ratio: 3 / 4 !important; overflow: hidden; }
-      .product-card .card-img-wrap img, .product-card img { display: block; width: 100% !important; height: 100% !important; min-height: 0 !important; aspect-ratio: 3 / 4; object-fit: contain; object-position: center center; background: #0a0a0a; }
+      .product-card .card-img-wrap img, .product-card img { display: block; width: 100% !important; height: 100% !important; min-height: 0 !important; aspect-ratio: 3 / 4; object-fit: cover; object-position: center center; background: #0a0a0a; }
       .product-card > div:last-child { padding: 10px !important; gap: 8px !important; }
       .product-card h3 { font-size: clamp(11px, 3.1vw, 13px) !important; line-height: 1.35 !important; letter-spacing: 0 !important; min-height: 2.7em !important; overflow-wrap: anywhere; }
       .product-card p { font-size: 13px !important; line-height: 1.35 !important; }
@@ -2518,7 +2518,7 @@ def shop():
         <div class="bg-[#070708] border-b md:border-b-0 md:border-r border-zinc-800 p-3 sm:p-5 md:p-6 flex flex-col">
           <div class="relative overflow-hidden bg-black border border-zinc-800">
             <img id="modal-main-img-${p.id}" src="${p.images && p.images[0] ? p.images[0] : ''}" onclick="openImageZoom(this.src)"
-              class="w-full h-[320px] sm:h-[420px] md:h-[520px] object-contain object-center bg-black cursor-zoom-in">
+              class="w-full h-[320px] sm:h-[420px] md:h-[520px] object-cover object-center cursor-zoom-in">
           </div>
           ${thumbsHtml}
           <div class="mt-4 sm:mt-5">
@@ -2647,7 +2647,7 @@ def shop():
         const img = (p.images && p.images[0]) ? p.images[0] : '';
         return '<button type="button" onclick="openProductModal(' + p.id + ')" class="shrink-0 w-20 sm:w-24 text-left group">'
           + '<div class="aspect-[3/4] bg-zinc-900 border border-white/10 overflow-hidden mb-1">'
-          + '<img src="' + img + '" alt="" class="w-full h-full object-contain object-center bg-black group-hover:opacity-90" loading="lazy">'
+          + '<img src="' + img + '" alt="" class="w-full h-full object-cover object-center group-hover:opacity-90" loading="lazy">'
           + '</div>'
           + '<p class="text-[9px] font-bold text-zinc-400 uppercase truncate leading-tight">' + productName(p) + '</p>'
           + '<p class="text-[9px] text-zinc-600 font-bold">' + p.price_eur + '€</p>'
@@ -2696,7 +2696,7 @@ def shop():
 
         div.innerHTML = `
           <div class="card-img-wrap relative aspect-[3/4] overflow-hidden cursor-pointer bg-zinc-900" onclick="openProductModal(${p.id})">
-            <img src="${imgSrc}" loading="lazy" decoding="async" width="400" height="500" class="w-full h-full object-contain object-center bg-black transition-transform duration-500 group-hover:scale-[1.02]">
+            <img src="${imgSrc}" loading="lazy" decoding="async" width="400" height="500" class="w-full h-full object-cover object-center transition-transform duration-500 group-hover:scale-[1.02]">
             ${p.in_stock===false?'<span class="absolute bottom-2 left-2 text-[9px] font-black bg-black/80 text-red-400 border border-red-900/50 px-2 py-0.5 tracking-wider">SOLD OUT</span>':''}
             ${isNewDrop(p)?'<span class="absolute top-2 left-2 text-[9px] font-black bg-black/70 text-red-300 border border-red-950/40 px-2 py-0.5 tracking-wider">NEW</span>':''}
             ${(!isNewDrop(p) && (p.views||0)>=15)?'<span class="absolute top-2 left-2 text-[9px] font-black bg-black/70 text-zinc-200 border border-zinc-700 px-2 py-0.5 tracking-wider">HOT</span>':''}
