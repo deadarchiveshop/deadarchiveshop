@@ -1022,7 +1022,7 @@ HTML_FOOTER = """
             <p id="promo-msg" class="text-[10px] mt-2 font-bold tracking-wider hidden"></p>
           </div>
           <p class="text-[10px] text-zinc-500 leading-relaxed">
-            Цена без доставки.
+            Цена с примерным учётом доставки.
             <button type="button" onclick="toggleDelivery()" class="underline underline-offset-2 text-zinc-300 hover:text-white">Подробнее о доставке и оплате</button>
           </p>
         </div>
@@ -1209,7 +1209,7 @@ HTML_FOOTER = """
         wishlist: 'Избранное',
         add_to_cart: 'в корзину',
         select_size_warn: '⚠ ВЫБЕРИТЕ РАЗМЕР ПЕРЕД ДОБАВЛЕНИЕМ',
-        price_note: 'цена без учёта доставки · страны разные',
+        price_note: 'цена с примерным учётом доставки · страны разные',
         open: 'открыть',
         view: 'смотреть',
         total: 'Итого:',
