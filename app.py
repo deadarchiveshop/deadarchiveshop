@@ -28,6 +28,47 @@ cloudinary.config(
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
+# Категории товаров (ключ → подпись RU / EN)
+PRODUCT_CATEGORIES = [
+    ("tshirts", "Футболки", "Tees"),
+    ("longsleeves", "Лонгсливы", "Longsleeves"),
+    ("hoodies", "Худи", "Hoodies"),
+    ("ziphoodies", "Зипхуди", "Zip Hoodies"),
+    ("jackets", "Курточки", "Jackets"),
+    ("pants", "Штаны", "Pants"),
+    ("jeans", "Джинсы", "Jeans"),
+    ("sneakers", "Кроссовки", "Sneakers"),
+    ("accessories", "Аксессуары", "Accessories"),
+]
+# старые ключи → новые (для совместимости)
+CATEGORY_ALIASES = {
+    "outerwear": "hoodies",
+    "shoes": "sneakers",
+}
+CATEGORY_KEYS = [c[0] for c in PRODUCT_CATEGORIES]
+
+
+def category_label_ru(key):
+    key = CATEGORY_ALIASES.get(key, key)
+    for k, ru, en in PRODUCT_CATEGORIES:
+        if k == key:
+            return ru
+    return key or ""
+
+
+def category_label_en(key):
+    key = CATEGORY_ALIASES.get(key, key)
+    for k, ru, en in PRODUCT_CATEGORIES:
+        if k == key:
+            return en
+    return key or ""
+
+
+def normalize_category(key):
+    key = (key or "tshirts").strip().lower()
+    return CATEGORY_ALIASES.get(key, key) if key in CATEGORY_ALIASES or key in CATEGORY_KEYS else (key if key in CATEGORY_KEYS else "tshirts")
+
+
 
 def allowed_image(filename):
     return "." in (filename or "") and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
@@ -161,10 +202,6 @@ def purge_dead_product_images():
         print("purge_dead_product_images:", e)
     return changed
 
-    return urls
-
-save_uploaded_images.last_error = ""
-
 
 # === РЕЖИМ САЙТА ===
 # False = закрыт (заглушка), True = открыт
@@ -215,7 +252,7 @@ class Product(db.Model):
             "id": self.id,
             "name": self.name,
             "name_en": self.name_en or self.name,
-            "category": self.category,
+            "category": normalize_category(self.category),
             "price_eur": self.price_eur,
             "price_uah": self.price_uah,
             "images": [i.strip() for i in self.images_str.split(',') if i.strip() and i.strip().startswith("http")],
@@ -373,7 +410,7 @@ def seed_default_products():
             db.session.add(Product(
                 name=item["name"],
                 name_en=item.get("name_en") or item["name"],
-                category=item["category"],
+                category=normalize_category(item.get("category") or "tshirts"),
                 price_eur=int(item.get("price_eur", 0)),
                 price_uah=int(item.get("price_uah", 0)),
                 images_str=strip_dead_image_urls(item.get("images_str", "")),
@@ -1203,9 +1240,16 @@ HTML_FOOTER = """
         search_ph: 'поиск...',
         all: 'Все',
         tshirts: 'Футболки',
-        outerwear: 'Худи / Верх',
+        longsleeves: 'Лонгсливы',
+        hoodies: 'Худи',
+        ziphoodies: 'Зипхуди',
+        jackets: 'Курточки',
         pants: 'Штаны',
-        shoes: 'Обувь',
+        jeans: 'Джинсы',
+        sneakers: 'Кроссовки',
+        accessories: 'Аксессуары',
+        outerwear: 'Худи',
+        shoes: 'Кроссовки',
         wishlist: 'Избранное',
         add_to_cart: 'в корзину',
         select_size_warn: '⚠ ВЫБЕРИТЕ РАЗМЕР ПЕРЕД ДОБАВЛЕНИЕМ',
@@ -1249,9 +1293,16 @@ HTML_FOOTER = """
         search_ph: 'search...',
         all: 'All',
         tshirts: 'Tees',
-        outerwear: 'Hoodies / Outer',
+        longsleeves: 'Longsleeves',
+        hoodies: 'Hoodies',
+        ziphoodies: 'Zip Hoodies',
+        jackets: 'Jackets',
         pants: 'Pants',
-        shoes: 'Shoes',
+        jeans: 'Jeans',
+        sneakers: 'Sneakers',
+        accessories: 'Accessories',
+        outerwear: 'Hoodies',
+        shoes: 'Sneakers',
         wishlist: 'Wishlist',
         add_to_cart: 'add to cart',
         select_size_warn: '⚠ SELECT SIZE BEFORE ADDING',
@@ -2006,10 +2057,12 @@ def lookbook():
     if not products:
         outfits = []
     else:
-        tops = [p for p in products if p.get('category') in ('tshirts', 'outerwear')]
-        bottoms = [p for p in products if p.get('category') == 'pants']
-        shoes = [p for p in products if p.get('category') == 'shoes']
-        extras = [p for p in products if p.get('category') not in ('tshirts', 'outerwear', 'pants', 'shoes')]
+        tops = [p for p in products if p.get('category') in ('tshirts', 'longsleeves', 'hoodies', 'ziphoodies', 'jackets', 'outerwear')]
+        bottoms = [p for p in products if p.get('category') in ('pants', 'jeans')]
+        shoes = [p for p in products if p.get('category') in ('sneakers', 'shoes')]
+        extras = [p for p in products if p.get('category') in ('accessories',) or p.get('category') not in (
+            'tshirts', 'longsleeves', 'hoodies', 'ziphoodies', 'jackets', 'outerwear', 'pants', 'jeans', 'sneakers', 'shoes'
+        )]
         looks_spec = [
             ('01 / DEAD SIGNAL', 'AFTER HOURS', 'Тёмная база, свободный силуэт и минимум лишнего.', 0),
             ('02 / PINK STATIC', 'TOXIC ROMANCE', 'Акцентная вещь и грубые формы для ночного города.', 1),
@@ -2115,9 +2168,14 @@ def shop():
         <div class="filters-row flex flex-wrap gap-2 justify-center">
           <button onclick="setCategory('all')" id="cat-all" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-[#ff00a8] bg-[#ff00a8] text-white transition-all" data-i18n="all">Все</button>
           <button onclick="setCategory('tshirts')" id="cat-tshirts" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="tshirts">Футболки</button>
-          <button onclick="setCategory('outerwear')" id="cat-outerwear" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="outerwear">Худи / Верх</button>
+          <button onclick="setCategory('longsleeves')" id="cat-longsleeves" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="longsleeves">Лонгсливы</button>
+          <button onclick="setCategory('hoodies')" id="cat-hoodies" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="hoodies">Худи</button>
+          <button onclick="setCategory('ziphoodies')" id="cat-ziphoodies" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="ziphoodies">Зипхуди</button>
+          <button onclick="setCategory('jackets')" id="cat-jackets" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="jackets">Курточки</button>
           <button onclick="setCategory('pants')" id="cat-pants" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="pants">Штаны</button>
-          <button onclick="setCategory('shoes')" id="cat-shoes" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all">Обувь</button>
+          <button onclick="setCategory('jeans')" id="cat-jeans" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="jeans">Джинсы</button>
+          <button onclick="setCategory('sneakers')" id="cat-sneakers" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="sneakers">Кроссовки</button>
+          <button onclick="setCategory('accessories')" id="cat-accessories" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all" data-i18n="accessories">Аксессуары</button>
           <button onclick="setCategory('wishlist')" id="cat-wishlist" class="filter-btn px-3 sm:px-4 py-2 text-[10px] sm:text-xs font-black uppercase border border-white/10 bg-black/40 text-zinc-400 hover:border-[#ff00a8]/70 hover:text-zinc-100 transition-all">♥ <span data-i18n="wishlist">Избранное</span></button>
         </div>
         <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
@@ -2322,7 +2380,12 @@ def shop():
       if (currentCategory === 'wishlist') {
         filtered = filtered.filter(p => wishlist.includes(p.id));
       } else if (currentCategory !== 'all') {
-        filtered = filtered.filter(p => p.category === currentCategory);
+        filtered = filtered.filter(p => {
+          let c = p.category;
+          if (c === 'outerwear') c = 'hoodies';
+          if (c === 'shoes') c = 'sneakers';
+          return c === currentCategory;
+        });
       }
 
       if (onlyStock) {
@@ -2512,7 +2575,7 @@ def shop():
       const stockLabel = p.in_stock === false
         ? '<span class="text-red-400 border border-red-900/50 px-2 py-0.5">sold out</span>'
         : '<span class="text-zinc-400 border border-zinc-700 px-2 py-0.5">in stock</span>';
-      const catLabel = (p.category || '').replace('tshirts','футболки').replace('outerwear','верх').replace('pants','штаны').replace('shoes','обувь');
+      const catMap = {tshirts:'футболки',longsleeves:'лонгсливы',hoodies:'худи',ziphoodies:'зипхуди',jackets:'курточки',pants:'штаны',jeans:'джинсы',sneakers:'кроссовки',accessories:'аксессуары',outerwear:'худи',shoes:'кроссовки'}; const catLabel = catMap[p.category] || (p.category || '');
 
       modalContent.innerHTML = `
         <div class="bg-[#070708] border-b md:border-b-0 md:border-r border-zinc-800 p-3 sm:p-5 md:p-6 flex flex-col">
@@ -2588,16 +2651,24 @@ def shop():
     }
 
     function updateCategoryCounts() {
-      const counts = { all: products.length, tshirts: 0, outerwear: 0, pants: 0, shoes: 0 };
+      const counts = { all: products.length, tshirts: 0, longsleeves: 0, hoodies: 0, ziphoodies: 0, jackets: 0, pants: 0, jeans: 0, sneakers: 0, accessories: 0, outerwear: 0, shoes: 0 };
       products.forEach(p => {
-        if (counts[p.category] !== undefined) counts[p.category]++;
+        let c = p.category || '';
+        if (c === 'outerwear') c = 'hoodies';
+        if (c === 'shoes') c = 'sneakers';
+        if (counts[c] !== undefined) counts[c]++;
       });
       const map = {
         'cat-all': ['Все', counts.all],
         'cat-tshirts': ['Футболки', counts.tshirts],
-        'cat-outerwear': ['Худи / Верх', counts.outerwear],
+        'cat-longsleeves': ['Лонгсливы', counts.longsleeves],
+        'cat-hoodies': ['Худи', counts.hoodies],
+        'cat-ziphoodies': ['Зипхуди', counts.ziphoodies],
+        'cat-jackets': ['Курточки', counts.jackets],
         'cat-pants': ['Штаны', counts.pants],
-        'cat-shoes': ['Обувь', counts.shoes],
+        'cat-jeans': ['Джинсы', counts.jeans],
+        'cat-sneakers': ['Кроссовки', counts.sneakers],
+        'cat-accessories': ['Аксессуары', counts.accessories],
       };
       Object.keys(map).forEach(id => {
         const el = document.getElementById(id);
@@ -4419,7 +4490,7 @@ def admin_products():
         if action == "create":
             name = (request.form.get("name") or "").strip()
             name_en = (request.form.get("name_en") or "").strip() or name
-            category = request.form.get("category") or "tshirts"
+            category = normalize_category(request.form.get("category") or "tshirts")
             price_eur = int(request.form.get("price_eur") or 0)
             price_uah = int(request.form.get("price_uah") or 0)
             # Фото с компьютера → Cloudinary
@@ -4459,7 +4530,7 @@ def admin_products():
             if p:
                 p.name = (request.form.get("name") or p.name).strip()
                 p.name_en = (request.form.get("name_en") or "").strip() or p.name
-                p.category = request.form.get("category") or p.category
+                p.category = normalize_category(request.form.get("category") or p.category)
                 p.price_eur = int(request.form.get("price_eur") or 0)
                 p.price_uah = int(request.form.get("price_uah") or 0)
                 uploaded_urls = save_uploaded_images(collect_slot_files()) or []
@@ -4564,7 +4635,7 @@ def admin_products():
     if q:
         products = [p for p in products if q in p.name.lower()]
 
-    cats = [("all", "все"), ("tshirts", "футболки"), ("outerwear", "худи / верх"), ("pants", "штаны"), ("shoes", "обувь")]
+    cats = [("all", "все")] + [(k, ru.lower()) for k, ru, en in PRODUCT_CATEGORIES]
     cat_tabs = "".join([
         f'<a href="/admin/products?cat={k}" class="px-3 py-1.5 text-[11px] font-bold border {"bg-zinc-100 text-black border-zinc-100" if cat_filter==k else "border-zinc-800 text-zinc-400"}">{v}</a>'
         for k, v in cats
@@ -4777,9 +4848,14 @@ def admin_products():
             <label class="block text-[10px] font-black text-zinc-400 uppercase tracking-wider mb-1.5">категория *</label>
             <select name="category" class="input">
               <option value="tshirts">Футболки</option>
-              <option value="outerwear">Худи / Верх</option>
+              <option value="longsleeves">Лонгсливы</option>
+              <option value="hoodies">Худи</option>
+              <option value="ziphoodies">Зипхуди</option>
+              <option value="jackets">Курточки</option>
               <option value="pants">Штаны</option>
-              <option value="shoes">Обувь</option>
+              <option value="jeans">Джинсы</option>
+              <option value="sneakers">Кроссовки</option>
+              <option value="accessories">Аксессуары</option>
             </select>
           </div>
           <div class="md:col-span-2">
