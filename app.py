@@ -205,7 +205,7 @@ def purge_dead_product_images():
 
 # === РЕЖИМ САЙТА ===
 # False = закрыт (заглушка), True = открыт
-SITE_OPEN = False
+SITE_OPEN = True
 # Пароль для входа пока закрыт. Пустая строка "" = без пароля, только заглушка
 SITE_ACCESS_PASSWORD = "676767"
 
