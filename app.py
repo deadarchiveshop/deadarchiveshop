@@ -9,7 +9,6 @@ import json
 import smtplib
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
-from data.storage import load_products_from_file, save_products_to_file
 
 import cloudinary
 import cloudinary.uploader
@@ -38,6 +37,7 @@ PRODUCT_CATEGORIES = [
     ("sneakers", "Кроссовки", "Sneakers"),
     ("accessories", "Аксессуары", "Accessories"),
 ]
+
 CATEGORY_ALIASES = {
     "outerwear": "hoodies",
     "shoes": "sneakers",
@@ -45,25 +45,11 @@ CATEGORY_ALIASES = {
 CATEGORY_KEYS = [c[0] for c in PRODUCT_CATEGORIES]
 
 
-def category_label_ru(key):
-    key = CATEGORY_ALIASES.get(key, key)
-    for k, ru, en in PRODUCT_CATEGORIES:
-        if k == key:
-            return ru
-    return key or ""
-
-
-def category_label_en(key):
-    key = CATEGORY_ALIASES.get(key, key)
-    for k, ru, en in PRODUCT_CATEGORIES:
-        if k == key:
-            return en
-    return key or ""
-
-
 def normalize_category(key):
     key = (key or "tshirts").strip().lower()
-    return CATEGORY_ALIASES.get(key, key) if key in CATEGORY_ALIASES or key in CATEGORY_KEYS else (key if key in CATEGORY_KEYS else "tshirts")
+    if key in CATEGORY_ALIASES:
+        return CATEGORY_ALIASES[key]
+    return key if key in CATEGORY_KEYS else "tshirts"
 
 
 def allowed_image(filename):
@@ -92,8 +78,7 @@ def save_uploaded_images(file_list):
     api_secret = (os.environ.get("CLOUDINARY_API_SECRET") or "").strip()
 
     if not (cloud_name and api_key and api_secret):
-        save_uploaded_images.last_error = "нет ключей Cloudinary в Environment на Render"
-        print("cloudinary upload error:", save_uploaded_images.last_error)
+        save_uploaded_images.last_error = "нет ключей Cloudinary"
         return urls
 
     cloudinary.config(
@@ -111,12 +96,8 @@ def save_uploaded_images(file_list):
             continue
         try:
             result = cloudinary.uploader.upload(
-                f,
-                folder="dead_archive",
-                resource_type="image",
-                quality=100,
-                overwrite=False,
-                unique_filename=True,
+                f, folder="dead_archive", resource_type="image",
+                quality=100, overwrite=False, unique_filename=True,
             )
             url = result.get("secure_url") or result.get("url")
             if url:
@@ -124,9 +105,8 @@ def save_uploaded_images(file_list):
             else:
                 errors.append("Cloudinary не вернул URL")
         except Exception as e:
-            msg = str(e)
-            print("cloudinary upload error:", msg)
-            errors.append(msg)
+            print("cloudinary upload error:", e)
+            errors.append(str(e))
 
     if errors:
         save_uploaded_images.last_error = "; ".join(errors[:3])
@@ -134,21 +114,6 @@ def save_uploaded_images(file_list):
 
 
 save_uploaded_images.last_error = ""
-
-
-def image_display_url(url, width=None):
-    if not url:
-        return ""
-    u = str(url).strip()
-    if not u.startswith("http"):
-        return u
-    if width and "res.cloudinary.com" in u and "/image/upload/" in u:
-        marker = "/image/upload/"
-        left, right = u.split(marker, 1)
-        first = right.split("/", 1)[0]
-        if first.startswith("v") or first.isdigit():
-            u = f"{left}{marker}q_auto:best,f_auto,c_limit,w_{int(width)}/{right}"
-    return u
 
 
 def strip_dead_image_urls(images_str):
@@ -178,10 +143,6 @@ def purge_dead_product_images():
         if changed:
             db.session.commit()
             print(f"purged kappa images from {changed} products")
-        try:
-            sync_products_catalog()
-        except Exception as e:
-            print("sync after purge:", e)
     except Exception as e:
         print("purge_dead_product_images:", e)
     return changed
@@ -201,9 +162,11 @@ SMTP_FROM = os.environ.get("SMTP_FROM", "deadarchiveshop@gmail.com")
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://your-domain.com")
 
 basedir = os.path.abspath(os.path.dirname(__file__))
+
 database_url = os.environ.get('DATABASE_URL', 'sqlite:///' + os.path.join(basedir, 'archive.db'))
 if database_url.startswith('postgres://'):
     database_url = database_url.replace('postgres://', 'postgresql://', 1)
+
 app.config['SQLALCHEMY_DATABASE_URI'] = database_url
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
@@ -254,11 +217,10 @@ class Order(db.Model):
     user_id = db.Column(db.Integer, nullable=True)
 
     def to_dict(self):
-        import json
         return {
             "id": self.id,
-            "items": json.loads(self.items_json),
-            "contacts": json.loads(self.contacts_json),
+            "items": json.loads(self.items_json or "[]"),
+            "contacts": json.loads(self.contacts_json or "{}"),
             "time": self.time_str,
             "status": self.status,
             "note": self.note or ""
@@ -285,18 +247,15 @@ class Customer(db.Model):
             return []
 
     def set_favorites(self, ids):
-        clean = []
+        out, seen = [], set()
         for x in ids:
             try:
-                clean.append(int(x))
+                i = int(x)
+                if i not in seen:
+                    seen.add(i)
+                    out.append(i)
             except Exception:
                 pass
-        seen = set()
-        out = []
-        for i in clean:
-            if i not in seen:
-                seen.add(i)
-                out.append(i)
         self.favorites_json = json.dumps(out)
 
     def to_public(self):
@@ -322,8 +281,7 @@ class LookbookLook(db.Model):
 
     def product_ids(self):
         try:
-            data = json.loads(self.product_ids_json or '[]')
-            return [int(x) for x in data]
+            return [int(x) for x in json.loads(self.product_ids_json or '[]')]
         except Exception:
             return []
 
@@ -379,32 +337,11 @@ class PromoCode(db.Model):
 
 
 def sync_products_catalog():
-    try:
-        items = Product.query.order_by(Product.sort_order.asc(), Product.id.asc()).all()
-        save_products_to_file(basedir, items)
-    except Exception as e:
-        print("sync_products_catalog error:", e)
+    pass
 
 
 def seed_default_products():
-    if Product.query.count() == 0:
-        default_items = load_products_from_file(basedir)
-        for idx, item in enumerate(default_items, start=1):
-            db.session.add(Product(
-                name=item["name"],
-                name_en=item.get("name_en") or item["name"],
-                category=normalize_category(item.get("category") or "tshirts"),
-                price_eur=int(item.get("price_eur", 0)),
-                price_uah=int(item.get("price_uah", 0)),
-                images_str=strip_dead_image_urls(item.get("images_str", "")),
-                colors_str=item.get("colors_str", "Черный"),
-                description=item.get("description", ""),
-                description_en=item.get("description_en") or item.get("description", ""),
-                sizes_str=item.get("sizes_str", "S, M, L, XL"),
-                sort_order=int(item.get("sort_order", idx)),
-                in_stock=bool(item.get("in_stock", True)),
-            ))
-        db.session.commit()
+    pass
 
 
 with app.app_context():
@@ -412,79 +349,6 @@ with app.app_context():
         db.create_all()
     except Exception as e:
         print("create_all:", e)
-    try:
-        from sqlalchemy import text
-        cols = [c["name"] for c in db.session.execute(text("PRAGMA table_info(product)")).mappings()]
-        if "sort_order" not in cols:
-            db.session.execute(text("ALTER TABLE product ADD COLUMN sort_order INTEGER DEFAULT 0 NOT NULL"))
-            db.session.commit()
-        if "name_en" not in cols:
-            db.session.execute(text("ALTER TABLE product ADD COLUMN name_en VARCHAR(200)"))
-            db.session.commit()
-        if "description_en" not in cols:
-            db.session.execute(text("ALTER TABLE product ADD COLUMN description_en TEXT"))
-            db.session.commit()
-        if "in_stock" not in cols:
-            db.session.execute(text("ALTER TABLE product ADD COLUMN in_stock BOOLEAN DEFAULT 1 NOT NULL"))
-            db.session.commit()
-        if "views" not in cols:
-            db.session.execute(text("ALTER TABLE product ADD COLUMN views INTEGER DEFAULT 0 NOT NULL"))
-            db.session.commit()
-        try:
-            ocols = [c["name"] for c in db.session.execute(text("PRAGMA table_info('order')")).mappings()]
-            if ocols and "note" not in ocols:
-                db.session.execute(text("ALTER TABLE 'order' ADD COLUMN note TEXT"))
-                db.session.commit()
-            if ocols and "user_id" not in ocols:
-                db.session.execute(text("ALTER TABLE 'order' ADD COLUMN user_id INTEGER"))
-                db.session.commit()
-        except Exception as ee:
-            print("order migrate:", ee)
-        try:
-            ccols = [c["name"] for c in db.session.execute(text("PRAGMA table_info(customer)")).mappings()]
-            if ccols and "email_verified" not in ccols:
-                db.session.execute(text("ALTER TABLE customer ADD COLUMN email_verified BOOLEAN DEFAULT 0 NOT NULL"))
-                db.session.commit()
-            if ccols and "verify_token" not in ccols:
-                db.session.execute(text("ALTER TABLE customer ADD COLUMN verify_token VARCHAR(64)"))
-                db.session.commit()
-            if ccols and "favorites_json" not in ccols:
-                db.session.execute(text("ALTER TABLE customer ADD COLUMN favorites_json TEXT"))
-                db.session.commit()
-            if ccols and "preferred_size" not in ccols:
-                db.session.execute(text("ALTER TABLE customer ADD COLUMN preferred_size VARCHAR(20)"))
-                db.session.commit()
-        except Exception as ce:
-            print("customer migrate:", ce)
-    except Exception as e:
-        print("migrate:", e)
-    try:
-        seed_default_products()
-    except Exception as e:
-        print("seed:", e)
-    try:
-        purge_dead_product_images()
-    except Exception as e:
-        print("purge images:", e)
-    try:
-        prods = Product.query.order_by(Product.id).all()
-        if prods and all((p.sort_order or 0) == 0 for p in prods):
-            for i, p in enumerate(prods):
-                p.sort_order = i
-            db.session.commit()
-    except Exception as e:
-        print("sort_order init:", e)
-    try:
-        from sqlalchemy import text as _sqtext
-        pcols = [c["name"] for c in db.session.execute(_sqtext("PRAGMA table_info(promo_code)")).mappings()]
-        if pcols and "uses_count" not in pcols:
-            db.session.execute(_sqtext("ALTER TABLE promo_code ADD COLUMN uses_count INTEGER DEFAULT 0 NOT NULL"))
-            db.session.commit()
-        if pcols and "max_uses" not in pcols:
-            db.session.execute(_sqtext("ALTER TABLE promo_code ADD COLUMN max_uses INTEGER DEFAULT 0 NOT NULL"))
-            db.session.commit()
-    except Exception as e:
-        print("promo migrate:", e)
     try:
         if PromoCode.query.filter_by(code="DEAD").count() == 0:
             db.session.add(PromoCode(
@@ -497,6 +361,13 @@ with app.app_context():
             db.session.commit()
     except Exception as e:
         print("promo seed:", e)
+
+try:
+    from admin_routes import admin_bp
+    app.register_blueprint(admin_bp)
+except Exception as e:
+    print("admin_bp import error:", e)
+
 
 ACTIVE_SESSIONS = {}
 ONLINE_TIMEOUT = 10
@@ -5426,9 +5297,6 @@ def cron_shuffle_products():
         pass
     return f"ok:{cnt}"
 
-
-from admin_routes import admin_bp
-app.register_blueprint(admin_bp)
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
