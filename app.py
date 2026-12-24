@@ -188,7 +188,7 @@ def purge_dead_product_images():
 
 
 SITE_OPEN = False
-SITE_ACCESS_PASSWORD = "676767"
+SITE_ACCESS_PASSWORD = "67"
 TELEGRAM_URL = "https://t.me/deadarchivemanager"
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8947851904:AAEsjW-XSwuNTsYp-3inKWIPhDCrUxl01hA")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "8879626515")
