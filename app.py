@@ -11,13 +11,12 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from data.storage import load_products_from_file, save_products_to_file
 
-# Cloudinary (загрузка фото товаров)
 import cloudinary
 import cloudinary.uploader
 
 app = Flask(__name__)
 app.secret_key = 'dead_archive_secret_key_2026'
-app.config['MAX_CONTENT_LENGTH'] = 25 * 1024 * 1024  # 25 MB
+app.config['MAX_CONTENT_LENGTH'] = 25 * 1024 * 1024
 
 cloudinary.config(
     cloud_name=os.environ.get("CLOUDINARY_CLOUD_NAME", ""),
@@ -28,7 +27,6 @@ cloudinary.config(
 
 ALLOWED_EXTENSIONS = {"png", "jpg", "jpeg", "webp", "gif"}
 
-# Категории товаров (ключ → подпись RU / EN)
 PRODUCT_CATEGORIES = [
     ("tshirts", "Футболки", "Tees"),
     ("longsleeves", "Лонгсливы", "Longsleeves"),
@@ -40,7 +38,6 @@ PRODUCT_CATEGORIES = [
     ("sneakers", "Кроссовки", "Sneakers"),
     ("accessories", "Аксессуары", "Accessories"),
 ]
-# старые ключи → новые (для совместимости)
 CATEGORY_ALIASES = {
     "outerwear": "hoodies",
     "shoes": "sneakers",
@@ -69,19 +66,16 @@ def normalize_category(key):
     return CATEGORY_ALIASES.get(key, key) if key in CATEGORY_ALIASES or key in CATEGORY_KEYS else (key if key in CATEGORY_KEYS else "tshirts")
 
 
-
 def allowed_image(filename):
     return "." in (filename or "") and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
 def collect_slot_files():
-    """Собирает файлы из отдельных полей images_1..images_4 (порядок = очередь)."""
     files = []
     for i in range(1, 5):
         f = request.files.get(f"images_{i}")
         if f and getattr(f, "filename", None):
             files.append(f)
-    # на всякий случай старый multiple input
     for f in request.files.getlist("images"):
         if f and getattr(f, "filename", None):
             files.append(f)
@@ -89,7 +83,6 @@ def collect_slot_files():
 
 
 def save_uploaded_images(file_list):
-    """Загружает файлы в Cloudinary, возвращает список HTTPS URL."""
     urls = []
     errors = []
     save_uploaded_images.last_error = ""
@@ -103,7 +96,6 @@ def save_uploaded_images(file_list):
         print("cloudinary upload error:", save_uploaded_images.last_error)
         return urls
 
-    # Важно: конфиг на каждый запрос (на Render env может подхватиться позже import)
     cloudinary.config(
         cloud_name=cloud_name,
         api_key=api_key,
@@ -128,7 +120,7 @@ def save_uploaded_images(file_list):
             )
             url = result.get("secure_url") or result.get("url")
             if url:
-                urls.append(url)  # чистый URL без ломающих трансформаций
+                urls.append(url)
             else:
                 errors.append("Cloudinary не вернул URL")
         except Exception as e:
@@ -145,28 +137,21 @@ save_uploaded_images.last_error = ""
 
 
 def image_display_url(url, width=None):
-    """Возвращает рабочий URL картинки. Не ломает путь Cloudinary."""
     if not url:
         return ""
     u = str(url).strip()
     if not u.startswith("http"):
         return u
-    # Для Cloudinary можно попросить ширину, но только если URL стандартный
     if width and "res.cloudinary.com" in u and "/image/upload/" in u:
         marker = "/image/upload/"
         left, right = u.split(marker, 1)
-        # right: optional transforms + v12345/folder/file
-        # если transforms уже есть (не начинается с v) — не трогаем
         first = right.split("/", 1)[0]
         if first.startswith("v") or first.isdigit():
             u = f"{left}{marker}q_auto:best,f_auto,c_limit,w_{int(width)}/{right}"
-        # иначе URL уже с трансформациями — оставляем как есть
     return u
 
 
 def strip_dead_image_urls(images_str):
-
-    """Убирает мёртвые хостинги (kappa.lol и т.п.) из строки картинок."""
     if not images_str:
         return ""
     dead = ("kappa.lol", "segs.lol")
@@ -183,7 +168,6 @@ def strip_dead_image_urls(images_str):
 
 
 def purge_dead_product_images():
-    """Чистит kappa.lol из всех товаров в БД + products.json."""
     changed = 0
     try:
         for p in Product.query.all():
@@ -203,20 +187,12 @@ def purge_dead_product_images():
     return changed
 
 
-# === РЕЖИМ САЙТА ===
-# False = закрыт (заглушка), True = открыт
-SITE_OPEN = True
-# Пароль для входа пока закрыт. Пустая строка "" = без пароля, только заглушка
+SITE_OPEN = False
 SITE_ACCESS_PASSWORD = "676767"
-
-# Ссылка на Telegram — поменяй на свой канал или менеджера
 TELEGRAM_URL = "https://t.me/deadarchivemanager"
-
-# === Telegram уведомления о заказах ===
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "8947851904:AAEsjW-XSwuNTsYp-3inKWIPhDCrUxl01hA")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "8879626515")
 
-# === Email (верификация) ===
 SMTP_HOST = os.environ.get("SMTP_HOST", "smtp.gmail.com")
 SMTP_PORT = int(os.environ.get("SMTP_PORT", "587"))
 SMTP_USER = os.environ.get("SMTP_USER", "deadarchiveshop@gmail.com")
@@ -224,12 +200,11 @@ SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "dcylqdpviefpdjkl")
 SMTP_FROM = os.environ.get("SMTP_FROM", "deadarchiveshop@gmail.com")
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://your-domain.com")
 
-
-# Настройка базы данных SQLite
 basedir = os.path.abspath(os.path.dirname(__file__))
 app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(basedir, 'archive.db')
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 db = SQLAlchemy(app)
+
 
 class Product(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -265,6 +240,7 @@ class Product(db.Model):
             "views": self.views or 0
         }
 
+
 class Order(db.Model):
     id = db.Column(db.String(50), primary_key=True)
     items_json = db.Column(db.Text, nullable=False)
@@ -284,6 +260,7 @@ class Order(db.Model):
             "status": self.status,
             "note": self.note or ""
         }
+
 
 class Customer(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -330,8 +307,8 @@ class Customer(db.Model):
             "preferred_size": self.preferred_size or "",
         }
 
+
 class LookbookLook(db.Model):
-    """Admin-managed outfit in the public lookbook."""
     id = db.Column(db.Integer, primary_key=True)
     code = db.Column(db.String(100), nullable=False, default='ARCHIVE FILE')
     title = db.Column(db.String(200), nullable=False)
@@ -347,11 +324,13 @@ class LookbookLook(db.Model):
         except Exception:
             return []
 
+
 class AdminLog(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     time_str = db.Column(db.String(50), nullable=False)
     action = db.Column(db.String(200), nullable=False)
     detail = db.Column(db.Text, nullable=True)
+
 
 class Notification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -371,6 +350,7 @@ class Notification(db.Model):
             "is_read": bool(self.is_read),
             "created_str": self.created_str or "",
         }
+
 
 class PromoCode(db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -480,16 +460,6 @@ with app.app_context():
     except Exception as e:
         print("seed:", e)
     try:
-        file_items = load_products_from_file(basedir) or []
-        if isinstance(file_items, list) and len(file_items) == 0:
-            n = Product.query.count()
-            if n > 0:
-                Product.query.delete()
-                db.session.commit()
-                print(f"products.json empty → cleared {n} products from DB")
-    except Exception as e:
-        print("empty catalog sync:", e)
-    try:
         purge_dead_product_images()
     except Exception as e:
         print("purge images:", e)
@@ -528,12 +498,14 @@ with app.app_context():
 ACTIVE_SESSIONS = {}
 ONLINE_TIMEOUT = 10
 
+
 def get_real_online_count():
     now = time.time()
     expired_clients = [cid for cid, last_seen in ACTIVE_SESSIONS.items() if now - last_seen > ONLINE_TIMEOUT]
     for cid in expired_clients:
         del ACTIVE_SESSIONS[cid]
     return len(ACTIVE_SESSIONS)
+
 
 HTML_HEADER = """
 <!DOCTYPE html>
@@ -990,7 +962,6 @@ HTML_FOOTER = """
       <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.15 1.568-.769 5.233-1.087 6.94-.134.72-.398 1.0-.655 1.027-.552.12-1.068-.26-1.656-.508-.922-.39-1.442-.63-2.336-1.01-1.464-.62-1.026-1.01.063-1.595.285-.153 5.23-2.402 5.33-2.607.014-.029.024-.135-.05-.19s-.188-.013-.268.01c-.113.032-1.91 1.213-5.39 3.56-.51.35-.97.52-1.38.51-.454-.01-1.327-.257-1.976-.468-.796-.26-1.43-.4-1.375-.844.028-.232.337-.47.927-.715 3.63-1.58 6.05-2.62 7.26-3.12 3.46-1.43 4.18-1.68 4.65-1.69z"/>
     </svg>
   </a>
-  <!-- ПРИВЕТСТВЕННОЕ ОКНО -->
   <div id="welcome-modal" class="hidden fixed inset-0 bg-black/90 z-[10002] flex items-center justify-center p-4 backdrop-blur-md">
     <div class="bg-[#09090b] border border-zinc-800 w-full max-w-md p-6 sm:p-8 relative text-center">
       <button onclick="closeWelcome()" class="absolute top-3 right-3 text-zinc-500 hover:text-zinc-100 text-2xl w-10 h-10 flex items-center justify-center">✕</button>
@@ -1009,18 +980,15 @@ HTML_FOOTER = """
     </div>
   </div>
 
-  <!-- TOAST УВЕДОМЛЕНИЕ -->
   <div id="toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-[10000] hidden px-6 py-3.5 bg-zinc-100 text-black text-xs font-black tracking-[0.15em] uppercase shadow-2xl border border-zinc-300 transition-all duration-300 ease-out opacity-0 translate-y-4 scale-95">
     в корзине
   </div>
 
-  <!-- FULLSCREEN ZOOM ФОТО -->
   <div id="image-zoom" class="hidden fixed inset-0 bg-black/95 z-[10001] flex items-center justify-center p-3 sm:p-6 cursor-zoom-out" onclick="closeImageZoom()">
     <img id="zoom-img" src="" class="max-w-full max-h-full object-contain select-none" onclick="event.stopPropagation()">
     <button onclick="closeImageZoom()" class="absolute top-4 right-4 text-zinc-400 hover:text-white text-3xl w-12 h-12 flex items-center justify-center">✕</button>
   </div>
 
-  <!-- МОДАЛКА КОРЗИНЫ -->
   <div id="cart-modal" class="hidden fixed inset-0 bg-black/98 flex items-end sm:items-center justify-center z-[9999] backdrop-blur-md p-0 sm:p-4">
     <div class="bg-[#09090b] w-full max-w-xl p-5 sm:p-6 md:p-10 border border-zinc-800 max-h-[92vh] sm:max-h-[90vh] overflow-auto relative rounded-t-xl sm:rounded-none">
       <button onclick="toggleCart()" class="absolute top-3 right-3 sm:top-4 sm:right-4 md:top-6 md:right-6 text-zinc-500 hover:text-zinc-100 text-2xl transition-colors w-10 h-10 flex items-center justify-center">✕</button>
@@ -1074,7 +1042,6 @@ HTML_FOOTER = """
     </div>
   </div>
 
-  <!-- МОДАЛКА ИСТОРИИ ЗАКАЗОВ ПОКУПАТЕЛЯ -->
   <div id="orders-history-modal" class="hidden fixed inset-0 bg-black/98 flex items-center justify-center z-[9999] backdrop-blur-md p-4">
     <div class="bg-[#09090b] w-full max-w-2xl p-6 md:p-10 border border-zinc-800 max-h-[90vh] overflow-auto relative">
       <button onclick="toggleOrdersHistory()" class="absolute top-4 right-4 md:top-6 md:right-6 text-zinc-500 hover:text-zinc-100 text-2xl transition-colors">✕</button>
@@ -1085,7 +1052,6 @@ HTML_FOOTER = """
     </div>
   </div>
 
-  <!-- МОДАЛКА ДОСТАВКА И ОПЛАТА -->
   <div id="delivery-modal" class="hidden fixed inset-0 bg-black/98 flex items-center justify-center z-[9999] backdrop-blur-md p-3 sm:p-4">
     <div class="bg-[#09090b] w-full max-w-lg p-5 sm:p-6 md:p-10 border border-zinc-800 max-h-[90vh] overflow-auto relative">
       <button onclick="toggleDelivery()" class="absolute top-3 right-3 sm:top-4 sm:right-4 text-zinc-500 hover:text-zinc-100 text-2xl w-10 h-10 flex items-center justify-center">✕</button>
@@ -1426,7 +1392,6 @@ HTML_FOOTER = """
       }
       return total;
     }
-
 
     let _notifIgnoreCloseUntil = 0;
     function openNotifPanel() {
@@ -1868,6 +1833,7 @@ HTML_FOOTER = """
 _LAST_VISIT_NOTIFY = 0
 VISIT_NOTIFY_COOLDOWN = 45
 
+
 @app.route('/api/heartbeat', methods=['POST'])
 def heartbeat():
     global _LAST_VISIT_NOTIFY
@@ -1888,6 +1854,7 @@ def heartbeat():
                 print("visit notify:", e)
     return jsonify({"online": online})
 
+
 @app.route('/api/my_orders', methods=['POST'])
 def api_my_orders():
     data = request.get_json() or {}
@@ -1904,12 +1871,14 @@ def api_my_orders():
 
     return jsonify({"orders": orders_data})
 
+
 def site_accessible():
     if SITE_OPEN:
         return True
     if SITE_ACCESS_PASSWORD and session.get('site_unlocked'):
         return True
     return False
+
 
 def render_closed_page(error=None):
     err_html = f'<p class="text-red-500 text-xs font-bold mt-4 tracking-wider">{error}</p>' if error else ''
@@ -1950,6 +1919,7 @@ def render_closed_page(error=None):
 </html>
 ''')
 
+
 @app.route('/unlock', methods=['POST'])
 def unlock_site():
     if SITE_OPEN:
@@ -1959,6 +1929,7 @@ def unlock_site():
         session['site_unlocked'] = True
         return redirect('/')
     return render_closed_page(error='неверный код')
+
 
 @app.route('/')
 def home():
@@ -2141,6 +2112,7 @@ def lookbook():
 </section>
 ''' + HTML_FOOTER, products=products, outfits=outfits)
 
+
 @app.route('/shop')
 def shop():
     if not site_accessible():
@@ -2236,7 +2208,6 @@ def shop():
     </div>
   </section>
 
-  <!-- МОДАЛКА ДЕТАЛЬНОЙ КАРТОЧКИ ТОВАРА -->
   <div id="product-modal" class="hidden fixed inset-0 bg-black/95 flex items-stretch sm:items-center justify-center z-[9999] backdrop-blur-md p-0 sm:p-3 md:p-6 overflow-y-auto">
     <div class="bg-[#0a0a0b] w-full max-w-5xl p-0 sm:p-0 border-0 sm:border border-zinc-800 relative sm:my-auto max-h-[100dvh] sm:max-h-[92vh] overflow-y-auto rounded-none sm:rounded-sm">
       <button onclick="closeProductModal()" class="absolute top-2 right-2 sm:top-3 sm:right-3 text-zinc-400 hover:text-white text-xl transition-colors z-20 w-10 h-10 flex items-center justify-center bg-black/60 border border-white/10">✕</button>
@@ -2825,6 +2796,7 @@ import json as _json
 import urllib.parse
 import urllib.request
 
+
 def _tg_api(method, payload_dict):
     token = (TELEGRAM_BOT_TOKEN or "").strip()
     if not token:
@@ -2838,6 +2810,7 @@ def _tg_api(method, payload_dict):
     except Exception as e:
         print("tg api error", method, e)
         return None
+
 
 def _tg_send(text_msg, reply_markup=None, chat_id=None):
     chat_id = (chat_id or TELEGRAM_CHAT_ID or "").strip()
@@ -2855,6 +2828,7 @@ def _tg_send(text_msg, reply_markup=None, chat_id=None):
     res = _tg_api("sendMessage", payload)
     return bool(res and res.get("ok"))
 
+
 def _order_total(items):
     total = 0
     for it in (items or []):
@@ -2863,6 +2837,7 @@ def _order_total(items):
         except Exception:
             pass
     return total
+
 
 def _format_items(items):
     lines = []
@@ -2874,6 +2849,7 @@ def _format_items(items):
         extra = f" · {color}" if color else ""
         lines.append(f"• {name} [{size}]{extra} — {price}€")
     return "\n".join(lines) if lines else "—"
+
 
 def _order_keyboard(order_id, tg_username=""):
     tg_clean = (tg_username or "").replace("@", "").strip()
@@ -2890,6 +2866,7 @@ def _order_keyboard(order_id, tg_username=""):
     if tg_clean:
         rows.append([{"text": "👤 Написать клиенту", "url": f"https://t.me/{tg_clean}"}])
     return {"inline_keyboard": rows}
+
 
 def send_telegram_order(order_id, items, contacts, time_str):
     tg = (contacts or {}).get("telegram") or "—"
@@ -2928,8 +2905,10 @@ def send_telegram_order(order_id, items, contacts, time_str):
         print("Telegram: уведомление отправлено", order_id)
     return ok
 
+
 def notify_sold_out(product_name, product_id):
     _tg_send(f"⚠️ SOLD OUT\n#{product_id} {product_name}\nТовар отмечен как нет в наличии.")
+
 
 def _cmd_orders():
     orders = Order.query.order_by(Order.time_str.desc()).limit(8).all()
@@ -2946,6 +2925,7 @@ def _cmd_orders():
         tg = (contacts or {}).get("telegram") or "—"
         lines.append(f"{o.id} · {o.status} · ~{total}€ · {tg}\n{o.time_str}")
     return "\n\n".join(lines)
+
 
 def _cmd_stats():
     today = time.strftime("%Y-%m-%d")
@@ -2987,6 +2967,7 @@ def _cmd_stats():
         f"Товары: {prods} · sold out: {sold_out}"
     )
 
+
 def _cmd_find(order_id):
     order_id = (order_id or "").strip().upper()
     if not order_id.startswith("ORD-"):
@@ -3015,6 +2996,7 @@ def _cmd_find(order_id):
         f"📝 {(o.note or '—')}"
     )
 
+
 def _cmd_pending():
     orders = Order.query.filter_by(status="В обработке").order_by(Order.time_str.desc()).limit(12).all()
     if not orders:
@@ -3031,6 +3013,7 @@ def _cmd_pending():
         lines.append(f"{o.id} · ~{total}€ · {tg}\n{o.time_str}")
     return "\n\n".join(lines)
 
+
 def _cmd_stock():
     sold = Product.query.filter_by(in_stock=False).order_by(Product.id.desc()).limit(20).all()
     if not sold:
@@ -3039,6 +3022,7 @@ def _cmd_stock():
     for p in sold:
         lines.append(f"#{p.id} {p.name} — {p.price_eur}€")
     return "\n".join(lines)
+
 
 def _cmd_promos():
     promos = PromoCode.query.order_by(PromoCode.id.desc()).limit(15).all()
@@ -3052,6 +3036,7 @@ def _cmd_promos():
         lines.append(f"{pr.code} −{pr.discount_percent}% · {st} · {lim}")
     return "\n".join(lines)
 
+
 def _cmd_users():
     users = Customer.query.order_by(Customer.id.desc()).limit(10).all()
     total = Customer.query.count()
@@ -3064,6 +3049,7 @@ def _cmd_users():
         lines.append(f"#{u.id} {u.email} [{ver}]\nTG: {tg} · {u.created_str or '—'}")
     return "\n\n".join(lines)
 
+
 def _cmd_top():
     prods = Product.query.order_by(Product.views.desc()).limit(8).all()
     if not prods:
@@ -3073,6 +3059,7 @@ def _cmd_top():
         stock = "" if p.in_stock else " [sold out]"
         lines.append(f"{i}. {p.name} — {p.views or 0} views · {p.price_eur}€{stock}")
     return "\n".join(lines)
+
 
 def _cmd_help():
     return (
@@ -3090,6 +3077,7 @@ def _cmd_help():
         "/users — последние юзеры\n\n"
         "Под уведомлением о заказе — кнопки статусов."
     )
+
 
 def _set_order_status(order_id, status):
     o = Order.query.get(order_id)
@@ -3112,6 +3100,7 @@ def _set_order_status(order_id, status):
     except Exception:
         pass
     return o, None
+
 
 @app.route("/telegram_webhook", methods=["POST"])
 def telegram_webhook():
@@ -3237,6 +3226,7 @@ def telegram_webhook():
 
     return jsonify({"ok": True})
 
+
 @app.route("/cron/daily_report")
 def cron_daily_report():
     secret = request.args.get("key", "")
@@ -3275,6 +3265,7 @@ def send_email(to_email, subject, body_text):
         print("Email error:", e)
         return False
 
+
 def send_verification_email(user):
     token = user.verify_token or ""
     link = SITE_BASE_URL.rstrip("/") + "/verify_email?token=" + token
@@ -3289,6 +3280,7 @@ def send_verification_email(user):
         + SITE_BASE_URL.rstrip("/")
     )
     return send_email(user.email, "Ссылка для входа в аккаунт", body)
+
 
 def create_notification(user_id, title, body='', kind='info'):
     if not user_id:
@@ -3311,11 +3303,13 @@ def create_notification(user_id, title, body='', kind='info'):
         except Exception:
             pass
 
+
 def _current_customer():
     uid = session.get('user_id')
     if not uid:
         return None
     return Customer.query.get(uid)
+
 
 AUTH_SHELL = """
 <!DOCTYPE html>
@@ -3349,6 +3343,7 @@ AUTH_SHELL = """
 </html>
 """
 
+
 def _auth_render(title, body, error=None, ok=None):
     flash_html = ""
     if error:
@@ -3357,12 +3352,14 @@ def _auth_render(title, body, error=None, ok=None):
         flash_html = f'<div class="mb-5 px-3 py-2.5 border border-emerald-900/50 bg-emerald-950/30 text-emerald-400 text-xs font-bold">{ok}</div>'
     return AUTH_SHELL.replace("__TITLE__", title).replace("__FLASH__", flash_html).replace("__BODY__", body)
 
+
 @app.route('/api/me')
 def api_me():
     u = _current_customer()
     if not u:
         return jsonify({"logged_in": False})
     return jsonify({"logged_in": True, "user": u.to_public()})
+
 
 @app.route('/api/favorites', methods=['POST'])
 def api_favorites():
@@ -3387,6 +3384,7 @@ def api_favorites():
     db.session.commit()
     return jsonify({"ok": True, "action": action, "favorites": u.get_favorites()})
 
+
 @app.route('/api/notifications')
 def api_notifications():
     u = _current_customer()
@@ -3395,6 +3393,7 @@ def api_notifications():
     items = Notification.query.filter_by(user_id=u.id).order_by(Notification.id.desc()).limit(40).all()
     unread = Notification.query.filter_by(user_id=u.id, is_read=False).count()
     return jsonify({"logged_in": True, "items": [n.to_dict() for n in items], "unread": unread})
+
 
 @app.route('/api/notifications/read', methods=['POST'])
 def api_notifications_read():
@@ -3480,6 +3479,7 @@ def register():
     """
     return _auth_render('РЕГИСТРАЦИЯ', body, error=error)
 
+
 @app.route('/login', methods=['GET', 'POST'])
 def login():
     if session.get('user_id'):
@@ -3507,10 +3507,12 @@ def login():
     """
     return _auth_render('ВХОД', body, error=error)
 
+
 @app.route('/logout')
 def logout_user():
     session.pop('user_id', None)
     return redirect(url_for('shop'))
+
 
 @app.route('/verify_email')
 def verify_email():
@@ -3526,6 +3528,7 @@ def verify_email():
     return _auth_render('EMAIL ПОДТВЕРЖДЁН',
         '<p class="text-sm text-zinc-300 mb-6">Почта подтверждена. Теперь можно войти.</p>'
         '<a href="/login" class="block w-full py-3.5 bg-zinc-100 text-black text-center text-xs font-black uppercase tracking-widest">войти</a>')
+
 
 @app.route('/resend_verification', methods=['GET', 'POST'])
 def resend_verification():
@@ -3854,6 +3857,7 @@ def api_track_view():
     db.session.commit()
     return jsonify({"ok": True, "views": p.views})
 
+
 @app.route('/api/validate_promo', methods=['POST'])
 def api_validate_promo():
     data = request.get_json() or {}
@@ -3873,6 +3877,7 @@ def api_validate_promo():
         "code": promo.code,
         "discount_percent": int(promo.discount_percent or 0),
     })
+
 
 @app.route('/create_order', methods=['POST'])
 def create_order():
@@ -3954,7 +3959,7 @@ def create_order():
 
     return jsonify({"success": True, "order_id": order_id})
 
-# ==================== АДМИН-ПАНЕЛЬ ====================
+
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "0879385")
 _PW_FILE = os.path.join(basedir, ".admin_pw")
 _SHUFFLE_FILE = os.path.join(basedir, ".shuffle_cfg.json")
@@ -4035,6 +4040,7 @@ def get_admin_password():
         pass
     return ADMIN_PASSWORD
 
+
 def admin_log(action, detail=""):
     try:
         entry = AdminLog(time_str=time.strftime("%Y-%m-%d %H:%M:%S"), action=action, detail=detail)
@@ -4043,13 +4049,16 @@ def admin_log(action, detail=""):
     except Exception as e:
         print("admin_log:", e)
 
+
 def is_admin():
     return bool(session.get("is_admin"))
+
 
 def admin_guard():
     if not is_admin():
         return redirect(url_for("admin_login"))
     return None
+
 
 ADMIN_SHELL = """
 <!DOCTYPE html>
@@ -4104,6 +4113,7 @@ ADMIN_SHELL = """
 </html>
 """
 
+
 def render_admin(content, active="dash", flash=None):
     ord_cnt = Order.query.count()
     prod_cnt = Product.query.count()
@@ -4128,6 +4138,7 @@ def render_admin(content, active="dash", flash=None):
     html = html.replace("__FLASH__", flash_html)
     html = html.replace("__CONTENT__", content)
     return html
+
 
 @app.route("/admin/login", methods=["GET", "POST"])
 def admin_login():
@@ -4157,10 +4168,12 @@ def admin_login():
   <a href="/" class="block mt-5 text-[11px] text-zinc-600 hover:text-zinc-300">← на сайт</a>
 </form></body></html>"""
 
+
 @app.route("/admin/logout")
 def admin_logout():
     session.pop("is_admin", None)
     return redirect(url_for("admin_login"))
+
 
 @app.route("/admin")
 def admin_dashboard():
@@ -4303,6 +4316,7 @@ def admin_dashboard():
     """
     return render_admin(content, active="dash")
 
+
 @app.route("/admin/export_orders.csv")
 def admin_export_orders():
     guard = admin_guard()
@@ -4329,6 +4343,7 @@ def admin_export_orders():
         headers={"Content-Disposition": "attachment; filename=deadarchive_orders.csv"}
     )
 
+
 @app.route("/admin/backup_db")
 def admin_backup_db():
     guard = admin_guard()
@@ -4338,6 +4353,7 @@ def admin_backup_db():
     db_path = os.path.join(basedir, "archive.db")
     admin_log("backup_db")
     return send_file(db_path, as_attachment=True, download_name=f"archive_{time.strftime('%Y%m%d_%H%M')}.db")
+
 
 @app.route("/admin/orders", methods=["GET", "POST"])
 def admin_orders():
@@ -4479,6 +4495,7 @@ def admin_orders():
     """
     return render_admin(content, active="orders", flash=flash)
 
+
 @app.route("/admin/products", methods=["GET", "POST"])
 def admin_products():
     guard = admin_guard()
@@ -4493,9 +4510,7 @@ def admin_products():
             category = normalize_category(request.form.get("category") or "tshirts")
             price_eur = int(request.form.get("price_eur") or 0)
             price_uah = int(request.form.get("price_uah") or 0)
-            # Фото с компьютера → Cloudinary
             uploaded_urls = save_uploaded_images(collect_slot_files()) or []
-            # Опционально ссылки вручную
             images_raw = (request.form.get("images_str") or "").replace("\r", "\n").replace("\n", ",")
             link_urls = [u.strip() for u in strip_dead_image_urls(images_raw).split(",") if u.strip()]
             all_urls = uploaded_urls + link_urls
@@ -4541,7 +4556,6 @@ def admin_products():
                     p.images_str = ", ".join(uploaded_urls)
                 elif link_urls:
                     p.images_str = ", ".join(link_urls)
-                # иначе не трогаем p.images_str (ошибка загрузки или ничего не меняли)
                 p.colors_str = (request.form.get("colors_str") or p.colors_str).strip()
                 p.sizes_str = (request.form.get("sizes_str") or p.sizes_str).strip()
                 p.description = (request.form.get("description") or "").strip()
@@ -5041,6 +5055,7 @@ def admin_products():
     """
     return render_admin(content, active="products", flash=flash)
 
+
 @app.route("/admin/products/reorder", methods=["POST"])
 def admin_products_reorder():
     if not is_admin():
@@ -5167,6 +5182,7 @@ def admin_lookbook():
     <div class="space-y-3">{looks_html}</div>'''
     return render_admin(content, active='lookbook', flash=flash)
 
+
 @app.route("/admin/promos", methods=["GET", "POST"])
 def admin_promos():
     guard = admin_guard()
@@ -5278,6 +5294,7 @@ def admin_promos():
     """
     return render_admin(content, active="promos", flash=flash)
 
+
 @app.route("/admin/users", methods=["GET", "POST"])
 def admin_users():
     guard = admin_guard()
@@ -5361,6 +5378,7 @@ def admin_users():
     """
     return render_admin(content, active="users", flash=flash)
 
+
 @app.route("/admin/settings", methods=["GET", "POST"])
 def admin_settings():
     guard = admin_guard()
@@ -5391,6 +5409,7 @@ def admin_settings():
     """
     return render_admin(content, active="settings", flash=flash)
 
+
 @app.route("/cron/shuffle_products")
 def cron_shuffle_products():
     secret = request.args.get("key", "")
@@ -5404,6 +5423,9 @@ def cron_shuffle_products():
         pass
     return f"ok:{cnt}"
 
+
+from admin_routes import admin_bp
+app.register_blueprint(admin_bp)
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
