@@ -3,4 +3,4 @@ flask-sqlalchemy
 werkzeug
 cloudinary
 gunicorn
-psycopg2-binary
+psycopg[binary]
