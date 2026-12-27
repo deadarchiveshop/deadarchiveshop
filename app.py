@@ -364,7 +364,6 @@ with app.app_context():
 
 try:
     from admin_routes import admin_bp
-    app.register_blueprint(admin_bp)
 except Exception as e:
     print("admin_bp import error:", e)
 
