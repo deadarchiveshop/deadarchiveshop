@@ -225,10 +225,19 @@ SMTP_FROM = os.environ.get("SMTP_FROM", "deadarchiveshop@gmail.com")
 SITE_BASE_URL = os.environ.get("SITE_BASE_URL", "https://your-domain.com")
 
 
-# Настройка базы данных SQLite
+# Настройка базы данных (PostgreSQL)
 basedir = os.path.abspath(os.path.dirname(__file__))
-app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///' + os.path.join(basedir, 'archive.db')
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+
+database_url = os.environ.get("DATABASE_URL")
+
+if database_url:
+    if database_url.startswith("postgres://"):
+        database_url = database_url.replace("postgres://", "postgresql://", 1)
+    app.config["SQLALCHEMY_DATABASE_URI"] = database_url
+else:
+    app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:///" + os.path.join(basedir, "archive.db")
+
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db = SQLAlchemy(app)
 
 class Product(db.Model):
